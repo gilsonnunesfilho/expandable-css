@@ -1,0 +1,1150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Bookshelf with shared cover transitions — v5</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        color: #202124;
+        background: #f6f7f8;
+      }
+
+      body {
+        margin: 0;
+      }
+
+      main {
+        box-sizing: border-box;
+        max-inline-size: 960px;
+        margin-inline: auto;
+        padding: 32px 20px 48px;
+        padding-top: calc(32px + env(safe-area-inset-top, 0px));
+        padding-right: max(20px, env(safe-area-inset-right, 0px));
+        padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+        padding-left: max(20px, env(safe-area-inset-left, 0px));
+      }
+
+      h1 {
+        margin: 0 0 4px;
+        font-size: 32px;
+        letter-spacing: -0.03em;
+      }
+
+      .intro {
+        max-inline-size: 60ch;
+        margin: 0 0 28px;
+        color: #555b63;
+        line-height: 1.6;
+      }
+
+      .support-note {
+        margin-block-start: 40px;
+        font-size: 13px;
+      }
+
+      button {
+        font: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+
+      :focus-visible {
+        outline: 3px solid #225bd6;
+        outline-offset: 4px;
+      }
+
+      /* One color per book (--book). Every tint is derived from it with relative
+         color syntax; chroma is scaled down so light tints stay in gamut. */
+      .book,
+      .slide {
+        --cover-base: var(--book);
+        --cover-light: oklch(from var(--book) min(0.96, l + 0.26) calc(c * 0.55) h);
+        --cover-dark: oklch(from var(--book) max(0.2, l - 0.28) calc(c * 0.9) h);
+        --cover-edge: oklch(from var(--book) calc(l - 0.1) c h / 0.5);
+        --cover-shadow: oklch(from var(--book) 0.3 calc(c * 0.5) h / 0.35);
+        --card-bg: oklch(from var(--book) 0.42 calc(c * 0.85) h);
+        --card-panel: oklch(from var(--book) 0.5 calc(c * 0.8) h);
+        --card-ink: oklch(from var(--book) 0.98 calc(c * 0.08) h);
+        --card-muted: oklch(from var(--book) 0.88 calc(c * 0.3) h);
+      }
+
+      /* A4-ish placeholder cover. No text: in a real app this is an image, so the
+         art is plain gradients sized in percentages to scale with the cover. */
+      .cover {
+        position: relative;
+        display: block;
+        box-sizing: border-box;
+        container-type: inline-size;
+        aspect-ratio: 21 / 30;
+        overflow: hidden;
+        border-radius: 4px;
+        background: var(--cover-base, #ccc);
+        box-shadow:
+          inset 0 0 0 1px var(--cover-edge, rgb(0 0 0 / 0.1)),
+          0 1px 2px rgb(0 0 0 / 0.08),
+          0 10px 24px -12px var(--cover-shadow, rgb(0 0 0 / 0.3));
+      }
+
+      /* Spine shading. */
+      .cover::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        inline-size: 8cqi;
+        background: linear-gradient(to right,
+          rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.18) 40%, rgb(0 0 0 / 0.06));
+      }
+
+      .cover[data-art="stripes"] {
+        background: repeating-linear-gradient(135deg,
+          var(--cover-base) 0 12.5%, var(--cover-light) 12.5% 25%);
+      }
+
+      .cover[data-art="rings"] {
+        background: repeating-radial-gradient(circle at 50% 42%,
+          var(--cover-dark) 0 10%, var(--cover-base) 10% 20%);
+      }
+
+      .cover[data-art="dots"] {
+        background:
+          radial-gradient(circle, var(--cover-dark) 0 30%, transparent 32%)
+            0 0 / 25% 17.5%,
+          var(--cover-light);
+      }
+
+      .cover[data-art="bands"] {
+        background: linear-gradient(var(--cover-dark) 0 34%,
+          var(--cover-base) 34% 72%, var(--cover-light) 72%);
+      }
+
+      .cover[data-art="sun"] {
+        background:
+          radial-gradient(circle at 68% 30%, var(--cover-light) 0 30%, transparent 30.5%),
+          linear-gradient(transparent 62%, var(--cover-dark) 62%),
+          var(--cover-base);
+      }
+
+      .shelf {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100px, 28%), 1fr));
+        gap: 24px 16px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .book {
+        display: grid;
+        gap: 4px;
+        inline-size: 100%;
+        border: 0;
+        border-radius: 6px;
+        padding: 0;
+        color: inherit;
+        background: none;
+        text-align: start;
+      }
+
+      .cover-frame {
+        display: block;
+        margin-block-end: 8px;
+      }
+
+      .book .cover {
+        transition: scale 0.15s ease-out;
+      }
+
+      /* Pressed feedback, like the reference. */
+      .book:active .cover {
+        scale: 0.96;
+      }
+
+      /* The open book's cover has "left" the shelf for the dialog. */
+      .book[data-away] .cover {
+        visibility: hidden;
+      }
+
+      .book-title {
+        font-weight: 600;
+        line-height: 1.3;
+      }
+
+      .book-author {
+        font-size: 14px;
+        color: #555b63;
+      }
+
+      dialog {
+        --grow-distance: 128px;
+        --grow-delay: 64px;
+        --rest-edge: 48px;
+        --edge-gap: 20px;
+        --card-gap: 4px;
+        --card-radius: 28px;
+        --dismiss-distance: calc(100svb - var(--rest-edge));
+        box-sizing: border-box;
+        position: fixed;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        max-inline-size: none;
+        max-block-size: none;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        overflow: hidden;
+        color: inherit;
+        background: transparent;
+      }
+
+      dialog::backdrop {
+        background: #cbd0d6;
+      }
+
+      /* Horizontal list of cards. */
+      .track {
+        display: flex;
+        block-size: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: x mandatory;
+        overscroll-behavior-x: contain;
+        /* The cards themselves are the affordance; never show this scrollbar. */
+        scrollbar-width: none;
+        touch-action: manipulation;
+      }
+
+      .track:focus-visible {
+        outline-offset: -3px;
+      }
+
+      /* Each card is its own vertical scroller that drives its own expansion. */
+      .slide {
+        position: relative;
+        z-index: 0;
+        flex: 0 0 100%;
+        box-sizing: border-box;
+        block-size: 100%;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+        /* Snap stops make the thumb sit at odd positions; keep it hidden. */
+        scrollbar-width: none;
+        scroll-snap-align: center;
+        scroll-snap-stop: always;
+        color: #202124;
+        background: #fff;
+      }
+
+      .dismiss-zone,
+      .lead-in {
+        display: none;
+      }
+
+      .content {
+        box-sizing: border-box;
+        min-block-size: 180svb;
+        padding: 0 0 calc(64px + env(safe-area-inset-bottom, 0px));
+        background: #fff;
+      }
+
+      .close-button {
+        position: sticky;
+        inset-block-start: calc(12px + env(safe-area-inset-top, 0px));
+        z-index: 1;
+        display: grid;
+        place-items: center;
+        inline-size: 44px;
+        block-size: 44px;
+        margin-block-end: -44px;
+        margin-inline-start: max(12px, calc(12px + env(safe-area-inset-left, 0px)));
+        border: 0;
+        border-radius: 50%;
+        padding: 0;
+        color: var(--card-ink);
+        background: oklch(from var(--card-bg) l c h / 0.72);
+        font-size: 28px;
+        line-height: 1;
+      }
+
+      .book-header {
+        padding: calc(68px + env(safe-area-inset-top, 0px)) clamp(24px, 5vi, 64px) 32px;
+        padding-left: max(clamp(24px, 5vi, 64px), env(safe-area-inset-left, 0px));
+        padding-right: max(clamp(24px, 5vi, 64px), env(safe-area-inset-right, 0px));
+        color: var(--card-ink);
+        background: var(--card-bg);
+      }
+
+      .content .cover {
+        inline-size: min(52%, 240px);
+        margin: 0 auto calc(-16px * var(--grow));
+        translate: 0 calc(-16px * var(--grow));
+        box-shadow:
+          inset 0 0 0 1px var(--cover-edge),
+          0 18px 40px -16px rgb(0 0 0 / 0.5);
+      }
+
+      .eyebrow {
+        margin-block: 32px 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--card-muted);
+      }
+
+      h2 {
+        margin-block: 8px 4px;
+        font-size: clamp(28px, 4vi, 44px);
+        letter-spacing: -0.035em;
+      }
+
+      .byline {
+        margin-block: 0 16px;
+        font-weight: 500;
+      }
+
+      .content p:not(.eyebrow) {
+        max-inline-size: 65ch;
+        line-height: 1.7;
+      }
+
+      .book-header p:not(.eyebrow) {
+        color: var(--card-muted);
+      }
+
+      .content > section {
+        padding-left: max(clamp(24px, 5vi, 64px), env(safe-area-inset-left, 0px));
+        padding-right: max(clamp(24px, 5vi, 64px), env(safe-area-inset-right, 0px));
+      }
+
+      .reading {
+        margin-block-start: 48svb;
+      }
+
+      .end {
+        margin-block-start: 36svb;
+      }
+
+      .static-note {
+        display: none;
+      }
+
+      @supports not ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        .static-note {
+          display: block;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .static-note {
+          display: block;
+        }
+      }
+
+      @property --grow {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 0;
+      }
+
+      @property --drop {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 0;
+      }
+
+      @property --lift {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 0;
+      }
+
+      @property --backdrop {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 1;
+      }
+
+      @property --neighbor-shift {
+        syntax: "<length>";
+        inherits: true;
+        initial-value: 0px;
+      }
+
+      @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        @media (prefers-reduced-motion: no-preference) {
+          dialog {
+            /* Read by the script: the enhancements below are active. */
+            --enhanced: 1;
+            /* Fade the backdrop with whichever card is current. */
+            timeline-scope: --current-card;
+            animation: fade-backdrop linear both, move-neighbors linear both;
+            animation-timeline: --current-card, --current-card;
+            animation-range:
+              0px var(--dismiss-distance),
+              calc(var(--dismiss-distance) + var(--grow-delay))
+                calc(var(--dismiss-distance) + var(--grow-distance));
+          }
+
+          dialog::backdrop {
+            opacity: var(--backdrop);
+          }
+
+          .slide {
+            /* Vertical snap stops: 0 = dismissed (closes the dialog),
+               --dismiss-distance = compact card, + --grow-distance = full screen. */
+            --dismiss-distance: calc(100svb - var(--rest-edge));
+            /* Every card box stays full-screen so its scrollport (and timeline) never
+               changes size. Boxes overlap so that, once clipped, the visible cards sit
+               --card-gap apart with neighbours peeking in at the edges. */
+            margin-inline-end: calc(var(--card-gap) - 2 * var(--edge-gap));
+            clip-path: inset(
+              calc(var(--rest-edge) - var(--grow-distance) * var(--lift) + var(--dismiss-distance) * var(--drop))
+              calc(var(--edge-gap) * (1 - var(--grow)))
+              0
+              round calc(var(--card-radius) * (1 - var(--grow)))
+                calc(var(--card-radius) * (1 - var(--grow))) 0 0
+            );
+            scroll-snap-type: block mandatory;
+            /* Lift the unchanged rounded card past the top before widening it. */
+            animation: drop linear both, lift linear both, grow linear both;
+            animation-timeline: scroll(self block), scroll(self block), scroll(self block);
+            animation-range:
+              0px var(--dismiss-distance),
+              var(--dismiss-distance) calc(var(--dismiss-distance) + var(--grow-distance)),
+              calc(var(--dismiss-distance) + var(--grow-delay))
+                calc(var(--dismiss-distance) + var(--grow-distance));
+            /* Lets the content measure the card width in cqi units. */
+            container-type: inline-size;
+          }
+
+          .slide:last-child {
+            margin-inline-end: 0;
+          }
+
+          /* Only the card in view scrolls vertically (set by the script). */
+          .slide:not([data-current]) {
+            overflow-y: hidden;
+          }
+
+          .slide[data-current] {
+            z-index: 1;
+            scroll-timeline: --current-card block;
+          }
+
+          /* Match the focused card's outward growth without moving snap stops. */
+          .slide:has(~ .slide[data-current]) {
+            translate: calc(-1 * var(--neighbor-shift)) 0;
+          }
+
+          .slide[data-current] ~ .slide {
+            translate: var(--neighbor-shift) 0;
+          }
+
+          /* While a card is not at rest, the list does not move sideways. */
+          .track[data-locked] {
+            overflow-x: hidden;
+          }
+
+          /* Room to pull the card down. It has no snap stop, so letting go snaps the
+             card back up; the script closes the dialog only after a long pull. */
+          .dismiss-zone {
+            display: block;
+            block-size: var(--dismiss-distance);
+          }
+
+          /* Snapping is switched off while the script slides a card in or out. */
+          .slide[data-free] {
+            scroll-snap-type: none;
+          }
+
+          .lead-in {
+            display: block;
+            block-size: var(--grow-distance);
+            background: var(--card-bg);
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+          }
+
+          .content {
+            /* An oversized snap area allows ordinary reading after expansion. */
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+            /* Laid out once at full width (no reflow) and scaled down to fit the
+               compact card. It reaches scale(1) when expanded. */
+            --compact-scale: tan(atan2(100cqi - 2 * var(--edge-gap), 100cqi));
+            transform-origin: 50% 0;
+            scale: calc(1 - (1 - var(--grow)) * (1 - var(--compact-scale)));
+          }
+
+          @supports (scale: calc(1px / 1px)) {
+            .content {
+              /* Avoid WebKit's incorrect trig result with mixed container units. */
+              --compact-scale: calc((100cqi - 2 * var(--edge-gap)) / 100cqi);
+            }
+          }
+
+          .book-header {
+            padding-block-start: 0;
+          }
+
+          /* Keep the control outside scaled content and preserve both snap offsets. */
+          .close-button {
+            margin-block-start: calc(var(--rest-edge) + 12px - var(--grow-distance));
+            margin-block-end: calc(var(--grow-distance) - var(--rest-edge) - 12px - 44px);
+            margin-inline-start: max(
+              calc(var(--edge-gap) * (1 - var(--grow)) + 12px),
+              calc(env(safe-area-inset-left, 0px) + 12px)
+            );
+          }
+
+          /* Reading past the expanded stop: no snapping, so overscroll bounce at the
+             bottom never re-snaps the card upward (set by the script). */
+          .slide[data-reading] {
+            scroll-snap-type: none;
+          }
+
+          /* Shared-element transition between the shelf and the dialog. The script
+             names two pairs: "card" (the shelf cover's frame <-> the current slide)
+             and "cover" (shelf cover <-> the cover inside the card). The card grows
+             out of the cover's box while the cover flies to its place in the card. */
+          ::view-transition-group(*) {
+            animation-duration: 0.5s;
+            animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+          }
+
+          /* Backdrop and neighbouring cards fade in and out with the page. */
+          ::view-transition-old(root),
+          ::view-transition-new(root) {
+            animation-duration: 0.35s;
+          }
+
+          ::view-transition-group(cover) {
+            z-index: 2;
+          }
+
+          ::view-transition-group(card) {
+            z-index: 1;
+          }
+
+          /* Each pair has one real snapshot (the frame is empty, the shelf cover is
+             smaller), so show only that one at full opacity instead of cross-fading. */
+          html:active-view-transition-type(open)::view-transition-old(cover),
+          html:active-view-transition-type(open)::view-transition-old(card),
+          html:active-view-transition-type(close)::view-transition-new(cover),
+          html:active-view-transition-type(close)::view-transition-new(card) {
+            display: none;
+          }
+
+          html:active-view-transition-type(open)::view-transition-new(cover),
+          html:active-view-transition-type(open)::view-transition-new(card),
+          html:active-view-transition-type(close)::view-transition-old(cover),
+          html:active-view-transition-type(close)::view-transition-old(card) {
+            animation: none;
+          }
+
+          /* The card snapshot is screen-shaped and the cover is A4-shaped: scale it
+             uniformly to cover the box and crop from the top, so it never stretches. */
+          ::view-transition-image-pair(card) {
+            overflow: clip;
+          }
+
+          ::view-transition-old(card),
+          ::view-transition-new(card) {
+            block-size: 100%;
+            object-fit: cover;
+            object-position: 50% 0;
+          }
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        ::view-transition-group(*),
+        ::view-transition-old(*),
+        ::view-transition-new(*) {
+          animation: none !important;
+        }
+      }
+
+      @keyframes drop {
+        from { --drop: 1; }
+        to { --drop: 0; }
+      }
+
+      @keyframes grow {
+        from { --grow: 0; }
+        to { --grow: 1; }
+      }
+
+      @keyframes lift {
+        from { --lift: 0; }
+        to { --lift: 1; }
+      }
+
+      @keyframes fade-backdrop {
+        from { --backdrop: 0; }
+        to { --backdrop: 1; }
+      }
+
+      @keyframes move-neighbors {
+        from { --neighbor-shift: 0px; }
+        to { --neighbor-shift: var(--edge-gap); }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Shelf</h1>
+      <p class="intro">Pick a book. Its card grows out of the cover; scroll the card to expand
+        it, swipe sideways for other books, or pull it down to put it back.</p>
+      <ul class="shelf">
+        <li>
+          <button class="book" type="button" commandfor="cards" command="show-modal"
+            style="--book: oklch(0.62 0.14 25)">
+            <span class="cover-frame"><span class="cover" data-art="stripes" aria-hidden="true"></span></span>
+            <span class="book-title">Salt &amp; Static</span>
+            <span class="book-author">Ines Marlow</span>
+          </button>
+        </li>
+        <li>
+          <button class="book" type="button" commandfor="cards" command="show-modal"
+            style="--book: oklch(0.6 0.12 250)">
+            <span class="cover-frame"><span class="cover" data-art="rings" aria-hidden="true"></span></span>
+            <span class="book-title">The Quiet Orbit</span>
+            <span class="book-author">Tomas Reyes</span>
+          </button>
+        </li>
+        <li>
+          <button class="book" type="button" commandfor="cards" command="show-modal"
+            style="--book: oklch(0.72 0.14 75)">
+            <span class="cover-frame"><span class="cover" data-art="solid" aria-hidden="true"></span></span>
+            <span class="book-title">Paper Lanterns</span>
+            <span class="book-author">Aiko Brandt</span>
+          </button>
+        </li>
+        <li>
+          <button class="book" type="button" commandfor="cards" command="show-modal"
+            style="--book: oklch(0.6 0.11 160)">
+            <span class="cover-frame"><span class="cover" data-art="dots" aria-hidden="true"></span></span>
+            <span class="book-title">North of Nowhere</span>
+            <span class="book-author">Kalle Varga</span>
+          </button>
+        </li>
+        <li>
+          <button class="book" type="button" commandfor="cards" command="show-modal"
+            style="--book: oklch(0.6 0.1 300)">
+            <span class="cover-frame"><span class="cover" data-art="bands" aria-hidden="true"></span></span>
+            <span class="book-title">A Field Guide to Fog</span>
+            <span class="book-author">Mira Osei</span>
+          </button>
+        </li>
+        <li>
+          <button class="book" type="button" commandfor="cards" command="show-modal"
+            style="--book: oklch(0.62 0.12 350)">
+            <span class="cover-frame"><span class="cover" data-art="sun" aria-hidden="true"></span></span>
+            <span class="book-title">Small Hours</span>
+            <span class="book-author">Rui Albuquerque</span>
+          </button>
+        </li>
+      </ul>
+      <p class="intro support-note">
+        HTML + CSS, plus a small script for what CSS cannot do yet: the shared cover
+        transition, locking the list while a card moves, and closing on pull-down.
+        Requires invoker commands, view transitions and scroll-driven animations
+        (Chrome 135+ or Safari 26.2+).
+      </p>
+    </main>
+
+    <dialog id="cards" aria-label="Books">
+      <div class="track" tabindex="0" role="region" aria-roledescription="carousel"
+        aria-label="Books">
+      <article class="slide" role="group" aria-roledescription="slide"
+        aria-label="1 of 6" style="--book: oklch(0.62 0.14 25)">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <button class="close-button" type="button" commandfor="cards" command="close"
+          aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+        <div class="content">
+          <header class="book-header">
+            <span class="cover" data-art="stripes" aria-hidden="true"></span>
+            <p class="eyebrow">Book 1 of 6</p>
+            <h2>Salt &amp; Static</h2>
+            <p class="byline">by Ines Marlow</p>
+            <p>A radio operator on a fog-bound island starts hearing messages from a ship that sank forty years ago.</p>
+          </header>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>About this book</h3>
+            <p>
+              Scroll down inside the card to grow it to the full screen; the cover
+              and text scale up with it. Swipe sideways while the card is compact to
+              browse the other books.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the shelf</h3>
+            <p>
+              Scroll up to shrink the card, then pull it well down and let go, press
+              Escape, or use the close button. The cover flies back to its place on
+              the shelf, even if you swiped to another book.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide"
+        aria-label="2 of 6" style="--book: oklch(0.6 0.12 250)">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <button class="close-button" type="button" commandfor="cards" command="close"
+          aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+        <div class="content">
+          <header class="book-header">
+            <span class="cover" data-art="rings" aria-hidden="true"></span>
+            <p class="eyebrow">Book 2 of 6</p>
+            <h2>The Quiet Orbit</h2>
+            <p class="byline">by Tomas Reyes</p>
+            <p>Two engineers share a failing station and a long argument about what is worth saving.</p>
+          </header>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>About this book</h3>
+            <p>
+              Scroll down inside the card to grow it to the full screen; the cover
+              and text scale up with it. Swipe sideways while the card is compact to
+              browse the other books.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the shelf</h3>
+            <p>
+              Scroll up to shrink the card, then pull it well down and let go, press
+              Escape, or use the close button. The cover flies back to its place on
+              the shelf, even if you swiped to another book.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide"
+        aria-label="3 of 6" style="--book: oklch(0.72 0.14 75)">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <button class="close-button" type="button" commandfor="cards" command="close"
+          aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+        <div class="content">
+          <header class="book-header">
+            <span class="cover" data-art="solid" aria-hidden="true"></span>
+            <p class="eyebrow">Book 3 of 6</p>
+            <h2>Paper Lanterns</h2>
+            <p class="byline">by Aiko Brandt</p>
+            <p>A family restaurant, a summer festival and the recipe nobody will admit to having lost.</p>
+          </header>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>About this book</h3>
+            <p>
+              Scroll down inside the card to grow it to the full screen; the cover
+              and text scale up with it. Swipe sideways while the card is compact to
+              browse the other books.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the shelf</h3>
+            <p>
+              Scroll up to shrink the card, then pull it well down and let go, press
+              Escape, or use the close button. The cover flies back to its place on
+              the shelf, even if you swiped to another book.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide"
+        aria-label="4 of 6" style="--book: oklch(0.6 0.11 160)">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <button class="close-button" type="button" commandfor="cards" command="close"
+          aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+        <div class="content">
+          <header class="book-header">
+            <span class="cover" data-art="dots" aria-hidden="true"></span>
+            <p class="eyebrow">Book 4 of 6</p>
+            <h2>North of Nowhere</h2>
+            <p class="byline">by Kalle Varga</p>
+            <p>A cartographer is hired to map a valley that keeps moving a little further north.</p>
+          </header>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>About this book</h3>
+            <p>
+              Scroll down inside the card to grow it to the full screen; the cover
+              and text scale up with it. Swipe sideways while the card is compact to
+              browse the other books.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the shelf</h3>
+            <p>
+              Scroll up to shrink the card, then pull it well down and let go, press
+              Escape, or use the close button. The cover flies back to its place on
+              the shelf, even if you swiped to another book.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide"
+        aria-label="5 of 6" style="--book: oklch(0.6 0.1 300)">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <button class="close-button" type="button" commandfor="cards" command="close"
+          aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+        <div class="content">
+          <header class="book-header">
+            <span class="cover" data-art="bands" aria-hidden="true"></span>
+            <p class="eyebrow">Book 5 of 6</p>
+            <h2>A Field Guide to Fog</h2>
+            <p class="byline">by Mira Osei</p>
+            <p>Short essays on weather, memory and the small towns that live inside clouds.</p>
+          </header>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>About this book</h3>
+            <p>
+              Scroll down inside the card to grow it to the full screen; the cover
+              and text scale up with it. Swipe sideways while the card is compact to
+              browse the other books.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the shelf</h3>
+            <p>
+              Scroll up to shrink the card, then pull it well down and let go, press
+              Escape, or use the close button. The cover flies back to its place on
+              the shelf, even if you swiped to another book.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide"
+        aria-label="6 of 6" style="--book: oklch(0.62 0.12 350)">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <button class="close-button" type="button" commandfor="cards" command="close"
+          aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+        <div class="content">
+          <header class="book-header">
+            <span class="cover" data-art="sun" aria-hidden="true"></span>
+            <p class="eyebrow">Book 6 of 6</p>
+            <h2>Small Hours</h2>
+            <p class="byline">by Rui Albuquerque</p>
+            <p>A night-shift baker narrates the city waking up, one delivery at a time.</p>
+          </header>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>About this book</h3>
+            <p>
+              Scroll down inside the card to grow it to the full screen; the cover
+              and text scale up with it. Swipe sideways while the card is compact to
+              browse the other books.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the shelf</h3>
+            <p>
+              Scroll up to shrink the card, then pull it well down and let go, press
+              Escape, or use the close button. The cover flies back to its place on
+              the shelf, even if you swiped to another book.
+            </p>
+          </section>
+        </div>
+      </article>
+      </div>
+    </dialog>
+    <script type="module">
+      const dialog = document.getElementById("cards");
+      const track = dialog.querySelector(".track");
+      const slides = [...track.querySelectorAll(".slide")];
+      const books = [...document.querySelectorAll(".book")];
+      let current = null;
+      let armed = false;
+      let touching = false;
+      let closing = false;
+      // Fraction of the pull-down distance that must be passed to close on release.
+      const DISMISS_THRESHOLD = 0.4;
+
+      // Enhancements only run where the CSS scroll-driven layer is active.
+      const enhanced = () =>
+        getComputedStyle(dialog).getPropertyValue("--enhanced").trim() === "1";
+      // Shared cover transition: needs view transitions with types.
+      const canMorph = () =>
+        "startViewTransition" in document &&
+        "types" in (globalThis.ViewTransition?.prototype ?? {}) &&
+        enhanced();
+      const restTop = (slide) => slide.querySelector(".lead-in").offsetTop;
+      const expandedTop = (slide) => slide.querySelector(".content").offsetTop;
+      const coverOf = (element) => element.querySelector(".cover");
+      const bookOf = (slide) => books[slides.indexOf(slide)];
+      // The "card" end of the pair: the shelf cover's frame, or the slide itself.
+      const cardOf = (element) =>
+        element.classList.contains("slide") ? element : element.querySelector(".cover-frame");
+      // Name (or unname) both shared elements of a book or a slide.
+      function nameShared(element, on) {
+        coverOf(element).style.viewTransitionName = on ? "cover" : "";
+        cardOf(element).style.viewTransitionName = on ? "card" : "";
+      }
+
+      function nearestSlide() {
+        const center = track.getBoundingClientRect().left + track.clientWidth / 2;
+        let best = slides[0];
+        let bestDistance = Infinity;
+        for (const slide of slides) {
+          const box = slide.getBoundingClientRect();
+          const distance = Math.abs(box.left + box.width / 2 - center);
+          if (distance < bestDistance) [best, bestDistance] = [slide, distance];
+        }
+        return best;
+      }
+
+      // Hide the shelf cover of the book that is open in the dialog.
+      function markAway() {
+        for (const book of books) {
+          book.toggleAttribute("data-away", dialog.open && book === bookOf(current));
+        }
+      }
+
+      function setCurrent(slide) {
+        if (slide === current) return;
+        current?.removeAttribute("data-current");
+        current = slide;
+        current.setAttribute("data-current", "");
+        markAway();
+        // Arrow keys move the list but not the focus. Follow the card in view so
+        // the next Arrow Down scrolls this card, not the previous one.
+        if (track.contains(document.activeElement)) focusCurrent();
+      }
+
+      function syncCurrentToView() {
+        if (dialog.open && !closing && enhanced()) setCurrent(nearestSlide());
+      }
+
+      function focusCurrent() {
+        current.querySelector(".close-button").focus({ preventScroll: true });
+      }
+
+      // While a card is expanded or pulled down, the other cards are inert, so
+      // Tab cannot reach them (focusing one would scroll the locked list).
+      function setLocked(locked) {
+        if (track.hasAttribute("data-locked") === locked) return;
+        track.toggleAttribute("data-locked", locked);
+        for (const slide of slides) slide.inert = locked && slide !== current;
+      }
+
+      // Open the dialog on the chosen book, with every card at its resting stop.
+      function show(slide) {
+        dialog.showModal();
+        track.scrollLeft +=
+          slide.getBoundingClientRect().left - track.getBoundingClientRect().left;
+        setCurrent(slide);
+        for (const each of slides) each.scrollTop = restTop(each);
+        focusCurrent();
+        markAway();
+      }
+
+      function open(slide) {
+        if (!enhanced()) return show(slide);
+        armed = false;
+        if (!canMorph()) {
+          // No view transitions: slide the card up through its scroll snap stops.
+          show(slide);
+          current.toggleAttribute("data-free", true);
+          current.scrollTop = 0;
+          setLocked(true);
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+              current.scrollTo({ top: restTop(current), behavior: "smooth" }),
+            ),
+          );
+          return;
+        }
+        // The card grows out of the shelf cover while the cover flies into it.
+        const book = bookOf(slide);
+        nameShared(book, true);
+        const transition = document.startViewTransition({
+          types: ["open"],
+          update() {
+            nameShared(book, false);
+            show(slide);
+            nameShared(slide, true);
+          },
+        });
+        transition.finished.finally(() => {
+          nameShared(slide, false);
+          armed = true;
+        });
+      }
+
+      function dismiss() {
+        if (closing || !dialog.open) return;
+        // A key press can arrive before scrollsnapchange/scrollend. Resolve from
+        // current geometry before choosing the shelf cover for the reverse transition.
+        setCurrent(nearestSlide());
+        armed = false;
+        if (!canMorph()) {
+          // No view transitions: slide the card out, then close (see scroll handler).
+          armed = true;
+          current.toggleAttribute("data-free", true);
+          current.scrollTo({ top: 0, behavior: "smooth" });
+          return;
+        }
+        // Shrink the card back into the shelf cover of whichever book is current now.
+        closing = true;
+        const slide = current;
+        const book = bookOf(slide);
+        nameShared(slide, true);
+        const transition = document.startViewTransition({
+          types: ["close"],
+          update() {
+            nameShared(slide, false);
+            dialog.close();
+            markAway();
+            nameShared(book, true);
+          },
+        });
+        transition.finished.finally(() => {
+          nameShared(book, false);
+          closing = false;
+        });
+      }
+
+      const pulledFarEnough = (slide) =>
+        slide.scrollTop < restTop(slide) * (1 - DISMISS_THRESHOLD);
+
+      // Keep the declarative invoker commands; only take over their default
+      // action to pick the right book and animate opening and closing.
+      dialog.addEventListener("command", (event) => {
+        if (event.command === "show-modal" && !dialog.open) {
+          const index = books.indexOf(event.source);
+          if (index === -1) return;
+          event.preventDefault();
+          open(slides[index]);
+        } else if (event.command === "close" && dialog.open && enhanced()) {
+          event.preventDefault();
+          dismiss();
+        }
+      });
+
+      // Escape and the back gesture slide the card away too.
+      dialog.addEventListener("cancel", (event) => {
+        if (!enhanced() || !event.cancelable) return;
+        event.preventDefault();
+        dismiss();
+      });
+
+      dialog.addEventListener("close", () => {
+        armed = false;
+        for (const slide of slides) {
+          slide.removeAttribute("data-free");
+          slide.removeAttribute("data-reading");
+        }
+        setLocked(false);
+        markAway();
+        // Return focus to the book that was open last, which may differ from the
+        // one that opened the dialog.
+        const returnFocus = bookOf(current);
+        requestAnimationFrame(() => returnFocus?.focus({ preventScroll: true }));
+      });
+
+      for (const slide of slides) {
+        slide.addEventListener(
+          "scroll",
+          () => {
+            if (slide !== current || !dialog.open || closing || !enhanced()) return;
+            const rest = restTop(slide);
+            const top = slide.scrollTop;
+            slide.toggleAttribute("data-reading", top > expandedTop(slide) + 1);
+            if (Math.abs(top - rest) < 1) {
+              armed = true;
+              slide.removeAttribute("data-free");
+            }
+            // Lock sideways scrolling whenever the card is growing or being pulled down.
+            setLocked(Math.abs(top - rest) >= 1);
+            if (slide.hasAttribute("data-free")) {
+              // Sliding out: close once the card is off-screen.
+              if (armed && top <= 0.5) dialog.close();
+            } else if (armed && !touching && pulledFarEnough(slide)) {
+              // Trackpad and wheel have no "release", so close as soon as the
+              // pull passes the threshold.
+              dismiss();
+            }
+          },
+          { passive: true },
+        );
+
+        // Touch: decide on release. Short pulls snap back to the card's resting
+        // position; long pulls close the dialog.
+        slide.addEventListener("touchstart", () => (touching = true), { passive: true });
+        const release = () => {
+          touching = false;
+          if (slide === current && dialog.open && enhanced() && armed && pulledFarEnough(slide)) {
+            dismiss();
+          }
+        };
+        slide.addEventListener("touchend", release, { passive: true });
+        slide.addEventListener("touchcancel", release, { passive: true });
+      }
+
+      // Track which card is in view so only it can scroll vertically.
+      // The event's snap target can be stale after the programmatic jump to the
+      // chosen book, so read the card in view from geometry instead. Keep this
+      // synchronized during movement, not only after the scroll has settled.
+      let trackSyncFrame = 0;
+      track.addEventListener(
+        "scroll",
+        () => {
+          if (trackSyncFrame) return;
+          trackSyncFrame = requestAnimationFrame(() => {
+            trackSyncFrame = 0;
+            syncCurrentToView();
+          });
+        },
+        { passive: true },
+      );
+
+      track.addEventListener(
+        "onscrollsnapchange" in window ? "scrollsnapchange" : "scrollend",
+        (event) => { if (event.target === track) syncCurrentToView(); },
+      );
+    </script>
+  </body>
+</html>
