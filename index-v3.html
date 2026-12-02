@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scroll-expanding card list — v3</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        color: #202124;
+        background: #f6f7f8;
+      }
+
+      body {
+        margin: 0;
+      }
+
+      main {
+        box-sizing: border-box;
+        min-block-size: 100svb;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 16px;
+        padding: 24px;
+        text-align: center;
+      }
+
+      main p {
+        max-inline-size: 48ch;
+        margin: 0;
+        color: #555b63;
+        line-height: 1.6;
+      }
+
+      button {
+        font: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+
+      .open-button {
+        border: 0;
+        border-radius: 12px;
+        padding: 14px 22px;
+        color: white;
+        background: #202124;
+      }
+
+      :focus-visible {
+        outline: 3px solid #225bd6;
+        outline-offset: 4px;
+      }
+
+      dialog {
+        --grow-distance: 48px;
+        --edge-gap: 20px;
+        --card-gap: 10px;
+        --card-radius: 28px;
+        --dismiss-distance: calc(100svb - var(--grow-distance));
+        box-sizing: border-box;
+        position: fixed;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        max-inline-size: none;
+        max-block-size: none;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        overflow: hidden;
+        color: inherit;
+        background: transparent;
+      }
+
+      dialog::backdrop {
+        background: #cbd0d6;
+      }
+
+      /* Horizontal list of cards. */
+      .track {
+        display: flex;
+        block-size: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: x mandatory;
+        overscroll-behavior-x: contain;
+        /* The cards themselves are the affordance; never show this scrollbar. */
+        scrollbar-width: none;
+        touch-action: manipulation;
+      }
+
+      .track:focus-visible {
+        outline-offset: -3px;
+      }
+
+      /* Each card is its own vertical scroller that drives its own expansion. */
+      .slide {
+        position: relative;
+        z-index: 0;
+        flex: 0 0 100%;
+        box-sizing: border-box;
+        block-size: 100%;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+        /* Snap stops make the thumb sit at odd positions; keep it hidden. */
+        scrollbar-width: none;
+        scroll-snap-align: center;
+        scroll-snap-stop: always;
+        background: white;
+      }
+
+      .dismiss-zone,
+      .lead-in {
+        display: none;
+      }
+
+      .content {
+        box-sizing: border-box;
+        min-block-size: 180svb;
+        padding: 24px clamp(24px, 5vi, 64px) 64px;
+      }
+
+      .close-button {
+        position: sticky;
+        inset-block-start: 24px;
+        z-index: 1;
+        display: grid;
+        place-items: center;
+        inline-size: 44px;
+        block-size: 44px;
+        border: 1px solid #858b93;
+        border-radius: 8px;
+        padding: 0;
+        color: #202124;
+        background: white;
+        font-size: 28px;
+        line-height: 1;
+      }
+
+      .eyebrow {
+        margin-block: 32px 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      h2 {
+        margin-block: 8px 16px;
+        font-size: clamp(28px, 4vi, 44px);
+        letter-spacing: -0.035em;
+      }
+
+      .content p {
+        max-inline-size: 65ch;
+        line-height: 1.7;
+        color: #555b63;
+      }
+
+      .reading {
+        margin-block-start: 48svb;
+      }
+
+      .end {
+        margin-block-start: 36svb;
+      }
+
+      .support-note {
+        font-size: 13px;
+      }
+
+      .static-note {
+        display: none;
+      }
+
+      @supports not ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        .static-note {
+          display: block;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .static-note {
+          display: block;
+        }
+      }
+
+      @property --grow {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 0;
+      }
+
+      @property --drop {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 0;
+      }
+
+      @property --backdrop {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 1;
+      }
+
+      @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        @media (prefers-reduced-motion: no-preference) {
+          dialog {
+            /* Read by the script: the enhancements below are active. */
+            --enhanced: 1;
+            /* Fade the backdrop with whichever card is current. */
+            timeline-scope: --current-card;
+            animation: fade-backdrop linear both;
+            animation-timeline: --current-card;
+            animation-range: 0px var(--dismiss-distance);
+          }
+
+          dialog::backdrop {
+            opacity: var(--backdrop);
+          }
+
+          .slide {
+            /* Vertical snap stops: 0 = dismissed (closes the dialog),
+               --dismiss-distance = compact card, + --grow-distance = full screen. */
+            --dismiss-distance: calc(100svb - var(--grow-distance));
+            /* Every card box stays full-screen so its scrollport (and timeline) never
+               changes size. Boxes overlap so that, once clipped, the visible cards sit
+               --card-gap apart with neighbours peeking in at the edges. */
+            margin-inline-end: calc(var(--card-gap) - 2 * var(--edge-gap));
+            clip-path: inset(
+              calc(var(--grow-distance) * (1 - var(--grow)) + var(--dismiss-distance) * var(--drop))
+              calc(var(--edge-gap) * (1 - var(--grow)))
+              0
+              round calc(var(--card-radius) * (1 - var(--grow)))
+                calc(var(--card-radius) * (1 - var(--grow))) 0 0
+            );
+            scroll-snap-type: block mandatory;
+            animation: drop linear both, grow linear both;
+            animation-timeline: scroll(self block), scroll(self block);
+            animation-range:
+              0px var(--dismiss-distance),
+              var(--dismiss-distance) calc(var(--dismiss-distance) + var(--grow-distance));
+          }
+
+          .slide:last-child {
+            margin-inline-end: 0;
+          }
+
+          /* Only the card in view scrolls vertically (set by the script). */
+          .slide:not([data-current]) {
+            overflow-y: hidden;
+          }
+
+          .slide {
+            /* Lets the content measure the card width in cqi units. */
+            container-type: inline-size;
+          }
+
+          .slide[data-current] {
+            z-index: 1;
+            scroll-timeline: --current-card block;
+          }
+
+          /* While a card is not at rest, the list does not move sideways. */
+          .track[data-locked] {
+            overflow-x: hidden;
+          }
+
+          /* Room to pull the card down. It has no snap stop, so letting go snaps the
+             card back up; the script closes the dialog only after a long pull. */
+          .dismiss-zone {
+            display: block;
+            block-size: var(--dismiss-distance);
+          }
+
+          /* Snapping is switched off while the script slides a card in or out. */
+          .slide[data-free] {
+            scroll-snap-type: none;
+          }
+
+          .lead-in {
+            display: block;
+            block-size: var(--grow-distance);
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+          }
+
+          .content {
+            /* An oversized snap area allows ordinary reading after expansion. */
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+            /* Laid out once at full width (no reflow) and scaled down to fit the
+               compact card: compact scale = (card width - 2 * edge gap) / card width,
+               computed unitlessly with tan(atan2()). It reaches scale(1) when expanded. */
+            --compact-scale: tan(atan2(100cqi - 2 * var(--edge-gap), 100cqi));
+            transform-origin: 50% 0;
+            scale: calc(1 - (1 - var(--grow)) * (1 - var(--compact-scale)));
+          }
+
+          /* Reading past the expanded stop: no snapping, so overscroll bounce at the
+             bottom never re-snaps the card upward (set by the script). */
+          .slide[data-reading] {
+            scroll-snap-type: none;
+          }
+        }
+      }
+
+      @keyframes drop {
+        from { --drop: 1; }
+        to { --drop: 0; }
+      }
+
+      @keyframes grow {
+        from { --grow: 0; }
+        to { --grow: 1; }
+      }
+
+      @keyframes fade-backdrop {
+        from { --backdrop: 0; }
+        to { --backdrop: 1; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <button class="open-button" type="button" commandfor="cards" command="show-modal">
+        Show dialog
+      </button>
+      <p>Open the dialog, swipe sideways through the cards, scroll inside a card to
+        expand it, or pull the compact card well down and let go to close.</p>
+      <p class="support-note">
+        HTML + CSS, plus a small script for what CSS cannot do yet: locking the list
+        while a card moves, and closing on the pull-down stop. Requires invoker
+        commands and scroll-driven animations (Chrome 135+ or Safari 26.2+).
+      </p>
+    </main>
+
+    <dialog id="cards" aria-label="Cards">
+      <div class="track" tabindex="0" role="region" aria-roledescription="carousel"
+        aria-label="Cards">
+      <article class="slide" role="group" aria-roledescription="slide" aria-label="1 of 4">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <div class="content">
+          <button class="close-button" type="button" commandfor="cards" command="close"
+            aria-label="Close dialog" autofocus>
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <p class="eyebrow">Card 1 of 4</p>
+          <h2>Morning briefing</h2>
+          <p>Three things changed overnight. This first card starts the list.</p>
+          <p>
+            Swipe sideways to move between cards; each one snaps into place with
+            its neighbours peeking at the edges. Scroll down inside a card to grow
+            it to the full screen.
+          </p>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>Room to scroll</h3>
+            <p>
+              Each card is its own vertical scroll container with its own scroll
+              timeline, so expanding one card never affects the others. The
+              sideways list is a separate horizontal scroll container.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the beginning</h3>
+            <p>
+              Scroll up to return to the expanded stop, then up again to shrink
+              the card back into the list. Pull the compact card well down and let
+              go to close; a short pull springs back.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide" aria-label="2 of 4">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <div class="content">
+          <button class="close-button" type="button" commandfor="cards" command="close"
+            aria-label="Close dialog">
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <p class="eyebrow">Card 2 of 4</p>
+          <h2>Calendar</h2>
+          <p>Your next meeting starts in 25 minutes. This card was peeking on the right.</p>
+          <p>
+            Swipe sideways to move between cards; each one snaps into place with
+            its neighbours peeking at the edges. Scroll down inside a card to grow
+            it to the full screen.
+          </p>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>Room to scroll</h3>
+            <p>
+              Each card is its own vertical scroll container with its own scroll
+              timeline, so expanding one card never affects the others. The
+              sideways list is a separate horizontal scroll container.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the beginning</h3>
+            <p>
+              Scroll up to return to the expanded stop, then up again to shrink
+              the card back into the list. Pull the compact card well down and let
+              go to close; a short pull springs back.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide" aria-label="3 of 4">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <div class="content">
+          <button class="close-button" type="button" commandfor="cards" command="close"
+            aria-label="Close dialog">
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <p class="eyebrow">Card 3 of 4</p>
+          <h2>Reading list</h2>
+          <p>Four saved articles are waiting. The previous card now peeks on the left.</p>
+          <p>
+            Swipe sideways to move between cards; each one snaps into place with
+            its neighbours peeking at the edges. Scroll down inside a card to grow
+            it to the full screen.
+          </p>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>Room to scroll</h3>
+            <p>
+              Each card is its own vertical scroll container with its own scroll
+              timeline, so expanding one card never affects the others. The
+              sideways list is a separate horizontal scroll container.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the beginning</h3>
+            <p>
+              Scroll up to return to the expanded stop, then up again to shrink
+              the card back into the list. Pull the compact card well down and let
+              go to close; a short pull springs back.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide" aria-label="4 of 4">
+        <div class="dismiss-zone" aria-hidden="true"></div>
+        <div class="lead-in" aria-hidden="true"></div>
+        <div class="content">
+          <button class="close-button" type="button" commandfor="cards" command="close"
+            aria-label="Close dialog">
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <p class="eyebrow">Card 4 of 4</p>
+          <h2>Settings</h2>
+          <p>Adjust notifications and display options. This is the last card in the list.</p>
+          <p>
+            Swipe sideways to move between cards; each one snaps into place with
+            its neighbours peeking at the edges. Scroll down inside a card to grow
+            it to the full screen.
+          </p>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>Room to scroll</h3>
+            <p>
+              Each card is its own vertical scroll container with its own scroll
+              timeline, so expanding one card never affects the others. The
+              sideways list is a separate horizontal scroll container.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the beginning</h3>
+            <p>
+              Scroll up to return to the expanded stop, then up again to shrink
+              the card back into the list. Pull the compact card well down and let
+              go to close; a short pull springs back.
+            </p>
+          </section>
+        </div>
+      </article>
+      </div>
+    </dialog>
+    <script type="module">
+      const dialog = document.getElementById("cards");
+      const track = dialog.querySelector(".track");
+      const slides = [...track.querySelectorAll(".slide")];
+      let current = null;
+      let armed = false;
+      let touching = false;
+      // Fraction of the pull-down distance that must be passed to close on release.
+      const DISMISS_THRESHOLD = 0.4;
+
+      // Enhancements only run where the CSS scroll-driven layer is active.
+      const enhanced = () =>
+        getComputedStyle(dialog).getPropertyValue("--enhanced").trim() === "1";
+      const restTop = (slide) => slide.querySelector(".lead-in").offsetTop;
+      const expandedTop = (slide) => slide.querySelector(".content").offsetTop;
+
+      function nearestSlide() {
+        const center = track.getBoundingClientRect().left + track.clientWidth / 2;
+        let best = slides[0];
+        let bestDistance = Infinity;
+        for (const slide of slides) {
+          const box = slide.getBoundingClientRect();
+          const distance = Math.abs(box.left + box.width / 2 - center);
+          if (distance < bestDistance) [best, bestDistance] = [slide, distance];
+        }
+        return best;
+      }
+
+      function setCurrent(slide) {
+        if (slide === current) return;
+        current?.removeAttribute("data-current");
+        current = slide;
+        current.setAttribute("data-current", "");
+        // Arrow keys move the list but not the focus. Follow the card in view so
+        // the next Arrow Down scrolls this card, not the previous one.
+        if (track.contains(document.activeElement)) focusCurrent();
+      }
+
+      function focusCurrent() {
+        current.querySelector(".close-button").focus({ preventScroll: true });
+      }
+
+      // While a card is expanded or pulled down, the other cards are inert, so
+      // Tab cannot reach them (focusing one would scroll the locked list).
+      function setLocked(locked) {
+        if (track.hasAttribute("data-locked") === locked) return;
+        track.toggleAttribute("data-locked", locked);
+        for (const slide of slides) slide.inert = locked && slide !== current;
+      }
+
+      function open() {
+        dialog.showModal();
+        setCurrent(nearestSlide());
+        focusCurrent();
+        for (const slide of slides) slide.scrollTop = restTop(slide);
+        // Start the current card at the dismissed stop, then slide it up.
+        armed = false;
+        current.toggleAttribute("data-free", true);
+        current.scrollTop = 0;
+        setLocked(true);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            current.scrollTo({ top: restTop(current), behavior: "smooth" }),
+          ),
+        );
+      }
+
+      function dismiss() {
+        armed = true;
+        current.toggleAttribute("data-free", true);
+        current.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      const pulledFarEnough = (slide) =>
+        slide.scrollTop < restTop(slide) * (1 - DISMISS_THRESHOLD);
+
+      // Keep the declarative invoker commands; only take over their default
+      // action so opening and closing can animate through the scroll snap stops.
+      dialog.addEventListener("command", (event) => {
+        if (!enhanced()) return;
+        if (event.command === "show-modal" && !dialog.open) {
+          event.preventDefault();
+          open();
+        } else if (event.command === "close" && dialog.open) {
+          event.preventDefault();
+          dismiss();
+        }
+      });
+
+      // Escape and the back gesture slide the card away too.
+      dialog.addEventListener("cancel", (event) => {
+        if (!enhanced() || !event.cancelable) return;
+        event.preventDefault();
+        dismiss();
+      });
+
+      dialog.addEventListener("close", () => {
+        armed = false;
+        for (const slide of slides) {
+          slide.removeAttribute("data-free");
+          slide.removeAttribute("data-reading");
+        }
+        setLocked(false);
+      });
+
+      for (const slide of slides) {
+        slide.addEventListener(
+          "scroll",
+          () => {
+            if (slide !== current || !dialog.open || !enhanced()) return;
+            const rest = restTop(slide);
+            const top = slide.scrollTop;
+            slide.toggleAttribute("data-reading", top > expandedTop(slide) + 1);
+            if (Math.abs(top - rest) < 1) {
+              armed = true;
+              slide.removeAttribute("data-free");
+            }
+            // Lock sideways scrolling whenever the card is growing or being pulled down.
+            setLocked(Math.abs(top - rest) >= 1);
+            if (slide.hasAttribute("data-free")) {
+              // Sliding out: close once the card is off-screen.
+              if (armed && top <= 0.5) dialog.close();
+            } else if (armed && !touching && pulledFarEnough(slide)) {
+              // Trackpad and wheel have no "release", so close as soon as the
+              // pull passes the threshold.
+              dismiss();
+            }
+          },
+          { passive: true },
+        );
+
+        // Touch: decide on release. Short pulls snap back to the card's resting
+        // position; long pulls slide the card out and close the dialog.
+        slide.addEventListener("touchstart", () => (touching = true), { passive: true });
+        const release = () => {
+          touching = false;
+          if (slide === current && dialog.open && enhanced() && armed && pulledFarEnough(slide)) {
+            dismiss();
+          }
+        };
+        slide.addEventListener("touchend", release, { passive: true });
+        slide.addEventListener("touchcancel", release, { passive: true });
+      }
+
+      // Track which card is in view so only it can scroll vertically.
+      if ("onscrollsnapchange" in window) {
+        track.addEventListener("scrollsnapchange", (event) => {
+          if (event.target === track && event.snapTargetInline) {
+            setCurrent(event.snapTargetInline);
+          }
+        });
+      } else {
+        track.addEventListener("scrollend", (event) => {
+          if (event.target === track) setCurrent(nearestSlide());
+        });
+      }
+    </script>
+  </body>
+</html>
