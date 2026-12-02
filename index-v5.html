@@ -474,17 +474,11 @@
             scroll-snap-align: start;
             scroll-snap-stop: always;
             /* Laid out once at full width (no reflow) and scaled down to fit the
-               compact card. It reaches scale(1) when expanded. */
+               compact card: compact scale = (card width - 2 * edge gap) / card width,
+               computed unitlessly with tan(atan2()). It reaches scale(1) when expanded. */
             --compact-scale: tan(atan2(100cqi - 2 * var(--edge-gap), 100cqi));
             transform-origin: 50% 0;
             scale: calc(1 - (1 - var(--grow)) * (1 - var(--compact-scale)));
-          }
-
-          @supports (scale: calc(1px / 1px)) {
-            .content {
-              /* Avoid WebKit's incorrect trig result with mixed container units. */
-              --compact-scale: calc((100cqi - 2 * var(--edge-gap)) / 100cqi);
-            }
           }
 
           .book-header {
