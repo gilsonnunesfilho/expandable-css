@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scroll-expanding card list — HTML and CSS only</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        color: #202124;
+        background: #f6f7f8;
+      }
+
+      body {
+        margin: 0;
+      }
+
+      main {
+        box-sizing: border-box;
+        min-block-size: 100svb;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 16px;
+        padding: 24px;
+        text-align: center;
+      }
+
+      main p {
+        max-inline-size: 48ch;
+        margin: 0;
+        color: #555b63;
+        line-height: 1.6;
+      }
+
+      button {
+        font: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+
+      .open-button {
+        border: 0;
+        border-radius: 12px;
+        padding: 14px 22px;
+        color: white;
+        background: #202124;
+      }
+
+      :focus-visible {
+        outline: 3px solid #225bd6;
+        outline-offset: 4px;
+      }
+
+      dialog {
+        --grow-distance: 48px;
+        --edge-gap: 20px;
+        --card-gap: 10px;
+        --card-radius: 28px;
+        box-sizing: border-box;
+        position: fixed;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        max-inline-size: none;
+        max-block-size: none;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        overflow: hidden;
+        color: inherit;
+        background: transparent;
+      }
+
+      dialog::backdrop {
+        background: #cbd0d6;
+      }
+
+      /* Horizontal list of cards. */
+      .track {
+        display: flex;
+        block-size: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: x mandatory;
+        overscroll-behavior-x: contain;
+        scrollbar-width: thin;
+        touch-action: manipulation;
+      }
+
+      .track:focus-visible {
+        outline-offset: -3px;
+      }
+
+      /* Each card is its own vertical scroller that drives its own expansion. */
+      .slide {
+        position: relative;
+        z-index: 0;
+        flex: 0 0 100%;
+        box-sizing: border-box;
+        block-size: 100%;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+        scroll-snap-align: center;
+        scroll-snap-stop: always;
+        background: white;
+      }
+
+      .lead-in {
+        display: none;
+      }
+
+      .content {
+        box-sizing: border-box;
+        min-block-size: 180svb;
+        padding: 24px clamp(24px, 5vi, 64px) 64px;
+      }
+
+      .close-button {
+        position: sticky;
+        inset-block-start: 24px;
+        z-index: 1;
+        display: grid;
+        place-items: center;
+        inline-size: 44px;
+        block-size: 44px;
+        border: 1px solid #858b93;
+        border-radius: 8px;
+        padding: 0;
+        color: #202124;
+        background: white;
+        font-size: 28px;
+        line-height: 1;
+      }
+
+      .eyebrow {
+        margin-block: 32px 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      h2 {
+        margin-block: 8px 16px;
+        font-size: clamp(28px, 4vi, 44px);
+        letter-spacing: -0.035em;
+      }
+
+      .content p {
+        max-inline-size: 65ch;
+        line-height: 1.7;
+        color: #555b63;
+      }
+
+      .reading {
+        margin-block-start: 48svb;
+      }
+
+      .end {
+        margin-block-start: 36svb;
+      }
+
+      .support-note {
+        font-size: 13px;
+      }
+
+      .static-note {
+        display: none;
+      }
+
+      @supports not ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        .static-note {
+          display: block;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .static-note {
+          display: block;
+        }
+      }
+
+      @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        @media (prefers-reduced-motion: no-preference) {
+          .slide {
+            /* Every card box stays full-screen so its scrollport (and timeline) never
+               changes size. Boxes overlap so that, once clipped, the visible cards sit
+               --card-gap apart with neighbours peeking in at the edges. */
+            margin-inline-end: calc(var(--card-gap) - 2 * var(--edge-gap));
+            clip-path: inset(
+              var(--grow-distance) var(--edge-gap) 0
+              round var(--card-radius) var(--card-radius) 0 0
+            );
+            scroll-snap-type: block mandatory;
+            animation: expand auto linear both;
+            animation-timeline: scroll(self block);
+            animation-range: 0px var(--grow-distance);
+          }
+
+          .slide:last-child {
+            margin-inline-end: 0;
+          }
+
+          .lead-in {
+            display: block;
+            block-size: var(--grow-distance);
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+          }
+
+          .content {
+            /* An oversized snap area allows ordinary reading after expansion. */
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+            margin-inline: var(--edge-gap);
+            animation: widen-content auto linear both;
+            animation-timeline: scroll(nearest block);
+            animation-range: 0px var(--grow-distance);
+          }
+        }
+      }
+
+      @keyframes expand {
+        to {
+          clip-path: inset(0 round 0);
+          /* Raise a growing card above its neighbours once it starts covering them. */
+          z-index: 1;
+        }
+      }
+
+      @keyframes widen-content {
+        to {
+          margin-inline: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <button class="open-button" type="button" commandfor="cards" command="show-modal">
+        Show dialog
+      </button>
+      <p>Open the dialog, swipe sideways through the cards, then scroll inside a card to expand it.</p>
+      <p class="support-note">
+        HTML + CSS only. Requires native invoker commands and CSS scroll-driven
+        animations (for example, Chrome 135+ or Safari 26.2+). No scripts or polyfills.
+      </p>
+    </main>
+
+    <dialog id="cards" aria-label="Cards">
+      <div class="track" tabindex="0" role="region" aria-roledescription="carousel"
+        aria-label="Cards">
+      <article class="slide" role="group" aria-roledescription="slide" aria-label="1 of 4">
+        <div class="lead-in" aria-hidden="true"></div>
+        <div class="content">
+          <button class="close-button" type="button" commandfor="cards" command="close"
+            aria-label="Close dialog" autofocus>
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <p class="eyebrow">Card 1 of 4</p>
+          <h2>Morning briefing</h2>
+          <p>Three things changed overnight. This first card starts the list.</p>
+          <p>
+            Swipe sideways to move between cards; each one snaps into place with
+            its neighbours peeking at the edges. Scroll down inside a card to grow
+            it to the full screen.
+          </p>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>Room to scroll</h3>
+            <p>
+              Each card is its own vertical scroll container with its own scroll
+              timeline, so expanding one card never affects the others. The
+              sideways list is a separate horizontal scroll container.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the beginning</h3>
+            <p>
+              Scroll up to return to the expanded stop, then up again to shrink
+              the card back into the list.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide" aria-label="2 of 4">
+        <div class="lead-in" aria-hidden="true"></div>
+        <div class="content">
+          <button class="close-button" type="button" commandfor="cards" command="close"
+            aria-label="Close dialog">
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <p class="eyebrow">Card 2 of 4</p>
+          <h2>Calendar</h2>
+          <p>Your next meeting starts in 25 minutes. This card was peeking on the right.</p>
+          <p>
+            Swipe sideways to move between cards; each one snaps into place with
+            its neighbours peeking at the edges. Scroll down inside a card to grow
+            it to the full screen.
+          </p>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>Room to scroll</h3>
+            <p>
+              Each card is its own vertical scroll container with its own scroll
+              timeline, so expanding one card never affects the others. The
+              sideways list is a separate horizontal scroll container.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the beginning</h3>
+            <p>
+              Scroll up to return to the expanded stop, then up again to shrink
+              the card back into the list.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide" aria-label="3 of 4">
+        <div class="lead-in" aria-hidden="true"></div>
+        <div class="content">
+          <button class="close-button" type="button" commandfor="cards" command="close"
+            aria-label="Close dialog">
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <p class="eyebrow">Card 3 of 4</p>
+          <h2>Reading list</h2>
+          <p>Four saved articles are waiting. The previous card now peeks on the left.</p>
+          <p>
+            Swipe sideways to move between cards; each one snaps into place with
+            its neighbours peeking at the edges. Scroll down inside a card to grow
+            it to the full screen.
+          </p>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>Room to scroll</h3>
+            <p>
+              Each card is its own vertical scroll container with its own scroll
+              timeline, so expanding one card never affects the others. The
+              sideways list is a separate horizontal scroll container.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the beginning</h3>
+            <p>
+              Scroll up to return to the expanded stop, then up again to shrink
+              the card back into the list.
+            </p>
+          </section>
+        </div>
+      </article>
+      <article class="slide" role="group" aria-roledescription="slide" aria-label="4 of 4">
+        <div class="lead-in" aria-hidden="true"></div>
+        <div class="content">
+          <button class="close-button" type="button" commandfor="cards" command="close"
+            aria-label="Close dialog">
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <p class="eyebrow">Card 4 of 4</p>
+          <h2>Settings</h2>
+          <p>Adjust notifications and display options. This is the last card in the list.</p>
+          <p>
+            Swipe sideways to move between cards; each one snaps into place with
+            its neighbours peeking at the edges. Scroll down inside a card to grow
+            it to the full screen.
+          </p>
+          <p class="static-note">
+            This browser does not support the animation, or reduced motion is enabled.
+            The cards stay full-screen so all content remains usable.
+          </p>
+          <section class="reading">
+            <h3>Room to scroll</h3>
+            <p>
+              Each card is its own vertical scroll container with its own scroll
+              timeline, so expanding one card never affects the others. The
+              sideways list is a separate horizontal scroll container.
+            </p>
+          </section>
+          <section class="end">
+            <h3>Back to the beginning</h3>
+            <p>
+              Scroll up to return to the expanded stop, then up again to shrink
+              the card back into the list.
+            </p>
+          </section>
+        </div>
+      </article>
+      </div>
+    </dialog>
+  </body>
+</html>

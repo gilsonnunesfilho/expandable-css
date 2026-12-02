@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scroll-expanding dialog — HTML and CSS only</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        color: #202124;
+        background: #f6f7f8;
+      }
+
+      body {
+        margin: 0;
+      }
+
+      main {
+        box-sizing: border-box;
+        min-block-size: 100svb;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 16px;
+        padding: 24px;
+        text-align: center;
+      }
+
+      main p {
+        max-inline-size: 48ch;
+        margin: 0;
+        color: #555b63;
+        line-height: 1.6;
+      }
+
+      button {
+        font: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+
+      .open-button {
+        border: 0;
+        border-radius: 12px;
+        padding: 14px 22px;
+        color: white;
+        background: #202124;
+      }
+
+      button:focus-visible {
+        outline: 3px solid #225bd6;
+        outline-offset: 4px;
+      }
+
+      dialog {
+        --grow-distance: 48px;
+        --edge-gap: 20px;
+        --card-radius: 28px;
+        box-sizing: border-box;
+        position: fixed;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        max-inline-size: none;
+        max-block-size: none;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        color: inherit;
+        background: white;
+      }
+
+      dialog::backdrop {
+        background: #cbd0d6;
+        overflow: hidden;
+        overscroll-behavior: contain;
+      }
+
+      .lead-in {
+        display: none;
+      }
+
+      .content {
+        box-sizing: border-box;
+        min-block-size: 180svb;
+        padding: 24px clamp(24px, 5vi, 64px) 64px;
+      }
+
+      .close-button {
+        position: sticky;
+        inset-block-start: 24px;
+        z-index: 1;
+        display: grid;
+        place-items: center;
+        inline-size: 44px;
+        block-size: 44px;
+        border: 1px solid #858b93;
+        border-radius: 8px;
+        padding: 0;
+        color: #202124;
+        background: white;
+        font-size: 28px;
+        line-height: 1;
+      }
+
+      h1 {
+        margin-block: 32px 16px;
+        font-size: clamp(28px, 4vi, 44px);
+        letter-spacing: -0.035em;
+      }
+
+      .content p {
+        max-inline-size: 65ch;
+        line-height: 1.7;
+        color: #555b63;
+      }
+
+      .reading {
+        margin-block-start: 48svb;
+      }
+
+      .end {
+        margin-block-start: 36svb;
+      }
+
+      .support-note {
+        font-size: 13px;
+      }
+
+      .static-note {
+        display: none;
+      }
+
+      @supports not ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        .static-note {
+          display: block;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .static-note {
+          display: block;
+        }
+      }
+
+      @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        @media (prefers-reduced-motion: no-preference) {
+          dialog {
+            /* Keep the scrollport fixed: resizing it would feed back into the timeline.
+               Clip the actual dialog (including hit testing), not just a backdrop. */
+            clip-path: inset(
+              var(--grow-distance) var(--edge-gap) 0
+              round var(--card-radius) var(--card-radius) 0 0
+            );
+            scroll-snap-type: block mandatory;
+            animation: expand auto linear both;
+            animation-timeline: scroll(self block);
+            animation-range: 0px var(--grow-distance);
+          }
+
+          .lead-in {
+            display: block;
+            block-size: var(--grow-distance);
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+          }
+
+          .content {
+            /* An oversized snap area allows ordinary reading after expansion. */
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+            margin-inline: var(--edge-gap);
+            animation: widen-content auto linear both;
+            animation-timeline: scroll(nearest block);
+            animation-range: 0px var(--grow-distance);
+          }
+        }
+      }
+
+      @keyframes expand {
+        to {
+          clip-path: inset(0 round 0);
+        }
+      }
+
+      @keyframes widen-content {
+        to {
+          margin-inline: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <button class="open-button" type="button" commandfor="card" command="show-modal">
+        Show dialog
+      </button>
+      <p>Open the card, then scroll inside it to expand it to the screen edges.</p>
+      <p class="support-note">
+        HTML + CSS only. Requires native invoker commands and CSS scroll-driven
+        animations (for example, Chrome 135+ or Safari 26.2+). No scripts or polyfills.
+      </p>
+    </main>
+
+    <dialog id="card" aria-labelledby="dialog-title">
+      <div class="lead-in" aria-hidden="true"></div>
+      <div class="content">
+        <button class="close-button" type="button" commandfor="card" command="close"
+          aria-label="Close dialog" autofocus>
+          <span aria-hidden="true">&times;</span>
+        </button>
+        <h1 id="dialog-title">Dialog title</h1>
+        <p>
+          Scroll down to grow this card. Its top starts 48px down, with a 20px gap
+          on either side. Over the first 48px of scrolling, those gaps and the
+          rounded top corners disappear.
+        </p>
+        <p>
+          The compact and expanded positions are scroll snap stops. Once expanded,
+          keep scrolling to read normally. Scroll all the way back up to shrink
+          the card again.
+        </p>
+        <p class="static-note">
+          This browser does not support the animation, or reduced motion is enabled.
+          The dialog stays full-screen so all content remains usable.
+        </p>
+        <section class="reading" aria-labelledby="reading-title">
+          <h2 id="reading-title">Room to scroll</h2>
+          <p>
+            This is deliberately spaced-out sample content. The scroll container
+            stays the same size throughout the animation, so the expansion does
+            not change the scroll distance that drives it. The visible card grows
+            without scaling or distorting the text.
+          </p>
+          <p>
+            Try a short scroll near the top and release it to feel the snap.
+            A longer scroll lets you continue through this oversized reading area.
+            The close button stays available while you read; Escape also closes
+            the native modal dialog.
+          </p>
+        </section>
+        <section class="end" aria-labelledby="end-title">
+          <h2 id="end-title">Back to the beginning</h2>
+          <p>
+            Scroll upward to return to the expanded stop, then upward again to
+            return to the compact card. Everything here is driven by native HTML
+            commands, CSS scroll snapping, and a CSS scroll timeline.
+          </p>
+        </section>
+      </div>
+    </dialog>
+  </body>
+</html>
