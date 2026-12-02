@@ -26,22 +26,28 @@
 
       /* The one scrim for the whole stack. It lives in the document rather than on
          ::backdrop because Safari draws the page itself behind its status bar and
-         toolbars, which a fixed backdrop (sized to the viewport) never reaches. */
+         toolbars, which a fixed backdrop (sized to the viewport) never reaches.
+         It is a real element so the view transition can fade it with the card. */
       html {
         position: relative;
         min-block-size: 100%;
       }
 
-      html:has(dialog[open])::after {
-        content: "";
+      .scrim {
+        display: none;
         position: absolute;
         inset: 0;
+        z-index: 1;
         background: var(--scrim);
         opacity: var(--backdrop, 1);
+        view-transition-name: scrim;
+      }
+
+      html:has(dialog[open]) .scrim {
+        display: block;
       }
 
       main {
-        container-type: inline-size;
         box-sizing: border-box;
         max-inline-size: 960px;
         margin-inline: auto;
@@ -207,50 +213,6 @@
         background: none;
         text-align: start;
         align-content: start;
-      }
-
-      /* The main shelf uses 3, 4 or 6 columns and features one book in every nine
-         (2 × 2 cells), placed so plain auto-placement packs the grid with no holes:
-         the DOM order stays the visual and keyboard order, so no dense packing. */
-      #shelf {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-      }
-
-      @container (min-width: 520px) {
-        #shelf {
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
-      }
-
-      @container (min-width: 760px) {
-        #shelf {
-          grid-template-columns: repeat(6, minmax(0, 1fr));
-        }
-      }
-
-      #shelf > li:has(> [data-featured]),
-      #shelf [data-featured] {
-        grid-column: span 2;
-        grid-row: span 4;
-        grid-template-rows: auto auto auto 1fr;
-        grid-template-rows: subgrid;
-      }
-
-      [data-featured] .cover-frame {
-        grid-row: 1 / span 3;
-      }
-
-      [data-featured] .book-label {
-        grid-row: 4;
-      }
-
-      [data-featured] .book-title {
-        font-size: 20px;
-        line-height: 1.2;
-      }
-
-      [data-featured] .book-author {
-        font-size: 15px;
       }
 
       .book .cover-frame {
@@ -557,6 +519,12 @@
         initial-value: 1;
       }
 
+      @property --neighbor-drop {
+        syntax: "<length>";
+        inherits: true;
+        initial-value: 0px;
+      }
+
       @property --neighbor-shift {
         syntax: "<length>";
         inherits: true;
@@ -570,12 +538,29 @@
             --enhanced: 1;
             /* Fade the backdrop with whichever card is current. */
             timeline-scope: --current-card;
-            animation: fade-backdrop linear both, move-neighbors linear both;
-            animation-timeline: --current-card, --current-card;
+            animation: fade-backdrop linear both, drop-neighbors linear both,
+              move-neighbors linear both;
+            animation-timeline: --current-card, --current-card, --current-card;
             animation-range:
+              0px var(--dismiss-distance),
               0px var(--dismiss-distance),
               calc(var(--dismiss-distance) + var(--grow-delay))
                 calc(var(--dismiss-distance) + var(--grow-distance));
+            /* Lets the extension below reach past the viewport. */
+            overflow: visible;
+          }
+
+          /* Like Vaul: extend the current card below the viewport so it runs behind
+             Safari's translucent toolbar instead of ending in a hard edge above it.
+             It follows the card's width as it grows (--neighbor-shift). */
+          dialog::after {
+            content: "";
+            position: absolute;
+            inset-block-start: 100%;
+            inset-inline: calc(var(--edge-gap) - var(--neighbor-shift));
+            block-size: 50lvb;
+            background: var(--surface);
+            pointer-events: none;
           }
 
           /* The page scrim follows the bottom layer's current card. */
@@ -583,7 +568,7 @@
             timeline-scope: --root-card;
           }
 
-          html:has(dialog[open])::after {
+          .scrim {
             animation: fade-backdrop linear both;
             animation-timeline: --root-card;
             animation-range: 0px calc(100svb - 48px);
@@ -619,6 +604,9 @@
                 calc(var(--dismiss-distance) + var(--grow-distance));
             /* Lets the content measure the card width in cqi units. */
             container-type: inline-size;
+            /* Only the header and content paint. If the clip lags behind a fast or
+               momentum scroll (iOS), nothing but the scrim shows above the card. */
+            background: transparent;
           }
 
           .slide:last-child {
@@ -636,12 +624,13 @@
           }
 
           /* Match the focused card's outward growth without moving snap stops. */
+          /* ...and follow it down when it is pulled to close. */
           .slide:has(~ .slide[data-current]) {
-            translate: calc(-1 * var(--neighbor-shift)) 0;
+            translate: calc(-1 * var(--neighbor-shift)) var(--neighbor-drop);
           }
 
           .slide[data-current] ~ .slide {
-            translate: var(--neighbor-shift) 0;
+            translate: var(--neighbor-shift) var(--neighbor-drop);
           }
 
           /* While a card is not at rest, the list does not move sideways. */
@@ -720,6 +709,27 @@
           ::view-transition-old(root),
           ::view-transition-new(root) {
             animation-duration: 0.35s;
+          }
+
+          /* The scrim and each open layer (its neighbouring cards) get their own
+             groups, so they fade in and out with the card instead of with the page
+             snapshot, which on iOS does not cover the areas behind the toolbars. */
+          dialog[data-depth="1"] { view-transition-name: layer-1; }
+          dialog[data-depth="2"] { view-transition-name: layer-2; }
+          dialog[data-depth="3"] { view-transition-name: layer-3; }
+          dialog[data-depth="4"] { view-transition-name: layer-4; }
+
+          ::view-transition-group(scrim) {
+            /* The scrim is document-tall; never animate its box, only fade it. */
+            animation: none;
+          }
+
+          ::view-transition-old(scrim),
+          ::view-transition-new(scrim),
+          ::view-transition-old(*):only-child,
+          ::view-transition-new(*):only-child {
+            animation-duration: 0.5s;
+            animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
           }
 
           ::view-transition-group(cover) {
@@ -816,6 +826,11 @@
         to { --backdrop: 1; }
       }
 
+      @keyframes drop-neighbors {
+        from { --neighbor-drop: var(--dismiss-distance); }
+        to { --neighbor-drop: 0px; }
+      }
+
       @keyframes move-neighbors {
         from { --neighbor-shift: 0px; }
         to { --neighbor-shift: var(--edge-gap); }
@@ -835,6 +850,7 @@
         animations (Chrome 135+ or Safari 26.2+).
       </p>
     </main>
+    <div class="scrim" aria-hidden="true"></div>
 
     <!-- One dialog per depth; its cards are the books of the shelf that opened it. -->
     <template id="layer-template">
@@ -1098,8 +1114,6 @@
         id: String(index), title, author, color, art, genre, pages, year, blurb, about,
         // Common trim sizes, so covers of different shapes share the shelf.
         format: FORMATS[FORMAT_MIX[index % FORMAT_MIX.length]],
-        // Groups of nine: featured first, then featured fifth (see #shelf CSS).
-        featured: index % 18 === 0 || index % 18 === 13,
         excerpt: excerpt ?? EXCERPTS[index],
         reviews: [0, 1, 2].map((n) => REVIEWS[(index + n * 3) % REVIEWS.length]),
         bio: `${author} ${BIOS[index % BIOS.length]} ${title} is their ${["first", "second", "third", "fourth"][index % 4]} book.`,
@@ -1120,7 +1134,6 @@
         const button = item.querySelector(".book");
         button.setAttribute("commandfor", `layer-${depth}`);
         button.dataset.book = id;
-        if (depth === 1 && book.featured) button.dataset.featured = "";
         button.style.setProperty("--book", book.color);
         button.style.setProperty("--ratio", book.format.ratio);
         button.querySelector(".cover").dataset.art = book.art;
