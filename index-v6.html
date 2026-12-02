@@ -24,6 +24,22 @@
         margin: 0;
       }
 
+      /* The one scrim for the whole stack. It lives in the document rather than on
+         ::backdrop because Safari draws the page itself behind its status bar and
+         toolbars, which a fixed backdrop (sized to the viewport) never reaches. */
+      html {
+        position: relative;
+        min-block-size: 100%;
+      }
+
+      html:has(dialog[open])::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: var(--scrim);
+        opacity: var(--backdrop, 1);
+      }
+
       main {
         container-type: inline-size;
         box-sizing: border-box;
@@ -293,13 +309,9 @@
         background: transparent;
       }
 
+      /* The scrim is drawn by the page (see html::after); every layer keeps an
+         invisible backdrop and nested layers sit directly on the previous card. */
       dialog::backdrop {
-        background: var(--scrim);
-      }
-
-      /* One backdrop for the whole stack: nested layers keep an invisible one
-         and sit directly on top of the previous card. */
-      dialog:not([data-depth="1"])::backdrop {
         background: transparent;
       }
 
@@ -566,8 +578,19 @@
                 calc(var(--dismiss-distance) + var(--grow-distance));
           }
 
-          dialog::backdrop {
-            opacity: var(--backdrop);
+          /* The page scrim follows the bottom layer's current card. */
+          html {
+            timeline-scope: --root-card;
+          }
+
+          html:has(dialog[open])::after {
+            animation: fade-backdrop linear both;
+            animation-timeline: --root-card;
+            animation-range: 0px calc(100svb - 48px);
+          }
+
+          dialog[data-depth="1"] .slide[data-current] {
+            scroll-timeline: --current-card block, --root-card block;
           }
 
           .slide {
@@ -642,6 +665,9 @@
             display: block;
             block-size: var(--grow-distance);
             background: var(--card-bg);
+            /* Bleeds under the scaled content so its sub-pixel top edge never
+               leaves a hairline of the slide background showing. */
+            box-shadow: 0 4px 0 var(--card-bg);
             scroll-snap-align: start;
             scroll-snap-stop: always;
           }
